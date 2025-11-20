@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Restore Playlist Example</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: sans-serif;
+    }
+
+    .container {
+      display: flex;
+      height: 100vh;
+    }
+
+    .left {
+      width: 35%;
+      background-color: #f0f0f0;
+      padding: 20px;
+      overflow-y: auto;
+      border-right: 1px solid #ccc;
+    }
+
+    .right {
+      flex: 1;
+      padding: 40px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      background-color: #ffffff;
+    }
+
+    h2, h1 {
+      text-align: center;
+    }
+
+    ul {
+      list-style: none;
+      padding: 0;
+    }
+
+    li {
+      padding: 8px 12px;
+      margin: 4px 0;
+      background: #fff;
+      border-radius: 4px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    li.active {
+      background-color: #d0ebff;
+      font-weight: bold;
+    }
+
+    button {
+      font-size: 1em;
+      margin: 10px;
+      padding: 10px 20px;
+    }
+
+    .song-actions button {
+      margin-left: 5px;
+    }
+
+    input[type="file"] {
+      margin: 20px;
+    }
+
+    audio {
+      margin-top: 20px;
+      width: 100%;
+      max-width: 400px;
+    }
+
+    #restore-panel {
+      background: #fffae6;
+      border: 1px solid #e0c97f;
+      padding: 15px;
+      margin: 20px;
+      border-radius: 8px;
+      display: none;
+      text-align: center;
+    }
+
+    .highlight {
+      font-weight: bold;
+      color: #c47f00;
+    }
+
+    .match-result {
+      margin-top: 10px;
+    }
+
+    #playlist-selector {
+      width: 100%;
+      margin-bottom: 10px;
+    }
+
+    /* Dark mode */
+    body.dark-mode {
+      background-color: #121212;
+      color: #f0f0f0;
+    }
+
+    body.dark-mode .left {
+      background-color: #1e1e1e;
+      border-right: 1px solid #333;
+    }
+
+    body.dark-mode .right {
+      background-color: #181818;
+    }
+
+    body.dark-mode li {
+      background-color: #2a2a2a;
+      color: #f0f0f0;
+    }
+
+    body.dark-mode li.active {
+      background-color: #333;
+    }
+
+    body.dark-mode button,
+    body.dark-mode select {
+      background-color: #333;
+      color: #f0f0f0;
+      border: 1px solid #555;
+    }
+
+    /* Dark mode toggle button */
+    #darkModeToggle {
+      position: fixed;
+      bottom: 15px;
+      right: 15px;
+      padding: 10px 12px;
+      border-radius: 50%;
+      border: none;
+      cursor: pointer;
+      background: #444;
+      color: white;
+      font-size: 18px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="left">
+      <h2>Playlist</h2>
+      <select id="playlist-selector">
+        <option value="playlist1">Playlist 1</option>
+        <option value="playlist2">Playlist 2</option>
+        <option value="playlist3">Playlist 3</option>
+      </select>
+      <ul id="playlist-display"></ul>
+    </div>
+
+    <div class="right">
+      <div id="restore-panel">
+        <p><span class="highlight">Restore your playlist:</span> Please select the same files you used before.</p>
+        <input type="file" id="restore-input" accept="audio/*" multiple />
+        <div id="restore-result" class="match-result"></div>
+      </div>
+
+      <h1 id="song-title">Now Playing</h1>
+      <label for="sort-select">Sort by:</label>
+      <select id="sort-select">
+        <option value="none">Default</option>
+        <option value="az">A–Z</option>
+        <option value="za">Z–A</option>
+        <option value="short">Length ↑</option>
+        <option value="long">Length ↓</option>
+      </select>
+
+      <input type="file" id="file-input" accept="audio/*" multiple />
+      <audio id="audio-player" controls></audio>
+      <div>
+        <button onclick="prevSong()">⏮️ Previous</button>
+        <button onclick="nextSong()">⏭️ Next</button>
+      </div>
+    </div>
+  </div>
+
+  <button id="darkModeToggle">🌙</button>
+
+  <script>
+    let current = 0;
+    let currentPlaylist = 'playlist1';
+    const playlistData = {};
+
+    const player = document.getElementById("audio-player");
+    const title = document.getElementById("song-title");
+    const fileInput = document.getElementById("file-input");
+    const restoreInput = document.getElementById("restore-input");
+    const restorePanel = document.getElementById("restore-panel");
+    const restoreResult = document.getElementById("restore-result");
+    const playlistDisplay = document.getElementById("playlist-display");
+    const sortSelect = document.getElementById("sort-select");
+    const playlistSelector = document.getElementById("playlist-selector");
+    const darkModeToggle = document.getElementById("darkModeToggle");
+
+    // Dark mode toggle
+    if (localStorage.getItem("darkMode") === "enabled") {
+      document.body.classList.add("dark-mode");
+      darkModeToggle.textContent = "☀️";
+    }
+
+    darkModeToggle.addEventListener("click", () => {
+      document.body.classList.toggle("dark-mode");
+      const darkEnabled = document.body.classList.contains("dark-mode");
+      localStorage.setItem("darkMode", darkEnabled ? "enabled" : "disabled");
+      darkModeToggle.textContent = darkEnabled ? "☀️" : "🌙";
+    });
+
+    function getSongs() {
+      return playlistData[currentPlaylist] || (playlistData[currentPlaylist] = []);
+    }
+
+    function getSavedTitles() {
+      return JSON.parse(localStorage.getItem(currentPlaylist) || "[]");
+    }
+
+    function updatePlaylistDisplay(sorted = false) {
+      let songs = getSongs();
+      if (sorted) {
+        const method = sortSelect.value;
+        songs = [...songs];
+        switch (method) {
+          case "az":
+            songs.sort((a, b) => a.title.localeCompare(b.title));
+            break;
+          case "za":
+            songs.sort((a, b) => b.title.localeCompare(a.title));
+            break;
+          case "short":
+            songs.sort((a, b) => (a.file?.duration || 0) - (b.file?.duration || 0));
+            break;
+          case "long":
+            songs.sort((a, b) => (b.file?.duration || 0) - (a.file?.duration || 0));
+            break;
+        }
+      }
+
+      playlistDisplay.innerHTML = "";
+      songs.forEach((song, i) => {
+        const li = document.createElement("li");
+        li.textContent = song.title;
+        if (i === current) li.classList.add("active");
+        li.onclick = () => loadSong(i);
+
+        const actions = document.createElement("span");
+        actions.className = "song-actions";
+
+        const upBtn = document.createElement("button");
+        upBtn.textContent = "⬆️";
+        upBtn.onclick = (e) => {
+          e.stopPropagation();
+          const list = getSongs();
+          const idx = list.indexOf(song);
+          if (idx > 0) {
+            [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]];
+            current = idx - 1;
+            updatePlaylistDisplay();
+            savePlaylistToStorage();
+          }
+        };
+
+        const downBtn = document.createElement("button");
+        downBtn.textContent = "⬇️";
+        downBtn.onclick = (e) => {
+          e.stopPropagation();
+          const list = getSongs();
+          const idx = list.indexOf(song);
+          if (idx < list.length - 1) {
+            [list[idx + 1], list[idx]] = [list[idx], list[idx + 1]];
+            current = idx + 1;
+            updatePlaylistDisplay();
+            savePlaylistToStorage();
+          }
+        };
+
+        const delBtn = document.createElement("button");
+        delBtn.textContent = "❌";
+        delBtn.onclick = (e) => {
+          e.stopPropagation();
+          const list = getSongs();
+          const idx = list.indexOf(song);
+          list.splice(idx, 1);
+          if (current >= list.length) current = 0;
+          updatePlaylistDisplay();
+          savePlaylistToStorage();
+        };
+
+        actions.appendChild(upBtn);
+        actions.appendChild(downBtn);
+        actions.appendChild(delBtn);
+        li.appendChild(actions);
+
+        playlistDisplay.appendChild(li);
+      });
+
+      if (!sorted) savePlaylistToStorage();
+    }
+
+    function savePlaylistToStorage() {
+      const songs = getSongs();
+      const simplified = songs.map((song, index) => ({ title: song.title, key: song.key, originalIndex: index }));
+      localStorage.setItem(`${currentPlaylist}-order`, JSON.stringify(simplified));
+    }
+
+    function restorePlaylistOrder() {
+      const saved = JSON.parse(localStorage.getItem(`${currentPlaylist}-order`) || "[]");
+      if (!saved.length) return;
+
+      const songs = getSongs();
+      songs.forEach(song => {
+        const found = saved.find(item => item.key === song.key);
+        if (found) song.originalIndex = found.originalIndex;
+      });
+
+      songs.sort((a, b) => (a.originalIndex ?? 0) - (b.originalIndex ?? 0));
+    }
+
+    function generateKey(file, duration) {
+      return `${file.name}-${file.size}-${Math.round(duration)}`;
+    }
+
+    function loadSong(index) {
+      const songs = getSongs();
+      if (!songs[index]) return;
+      current = index;
+      const song = songs[current];
+      player.src = song.url;
+      title.textContent = song.title;
+      player.play();
+      updatePlaylistDisplay();
+    }
+
+    function nextSong() {
+      const songs = getSongs();
+      if (songs.length === 0) return;
+      current = (current + 1) % songs.length;
+      loadSong(current);
+    }
+
+    function prevSong() {
+      const songs = getSongs();
+      if (songs.length === 0) return;
+      current = (current - 1 + songs.length) % songs.length;
+      loadSong(current);
+    }
+
+    fileInput.addEventListener("change", () => {
+      const files = Array.from(fileInput.files);
+
+      files.forEach(file => {
+        const url = URL.createObjectURL(file);
+        const audio = new Audio(url);
+
+        audio.addEventListener("loadedmetadata", () => {
+          const duration = audio.duration;
+          const key = generateKey(file, duration);
+          const songs = getSongs();
+          const existsNow = songs.some(s => s.key === key);
+
+          if (existsNow) {
+            alert(`"${file.name}" is already in the playlist.`);
+          } else {
+            songs.push({ title: file.name, file: { ...file, duration }, url, key, originalIndex: songs.length });
+            updatePlaylistDisplay();
+            if (songs.length === 1) loadSong(0);
+            savePlaylistToStorage();
+          }
+        });
+      });
+    });
+
+    player.addEventListener("ended", nextSong);
+
+    playlistSelector.addEventListener("change", () => {
+      currentPlaylist = playlistSelector.value;
+      current = 0;
+      restorePlaylistOrder();
+      updatePlaylistDisplay();
+      const titles = getSavedTitles();
+      restorePanel.style.display = titles.length > 0 && getSongs().length === 0 ? "block" : "none";
+    });
+
+    restoreInput.addEventListener("change", () => {
+      const files = Array.from(restoreInput.files);
+      const songs = getSongs();
+      songs.length = 0;
+      let matched = 0;
+      let unmatched = 0;
+
+      const savedTitles = getSavedTitles();
+
+      files.forEach(file => {
+        const match = savedTitles.includes(file.name);
+        const url = URL.createObjectURL(file);
+        const audio = new Audio(url);
+
+        audio.addEventListener("loadedmetadata", () => {
+          const duration = audio.duration;
+          const key = generateKey(file, duration);
+          if (match) {
+            songs.push({ title: file.name, file: { ...file, duration }, url, key, originalIndex: songs.length });
+            matched++;
+          } else {
+            unmatched++;
+          }
+
+          updatePlaylistDisplay();
+          restorePanel.style.display = "none";
+          restoreResult.innerHTML = `<span class="highlight">Restored:</span> ${matched} matched, ${unmatched} not found.`;
+        });
+      });
+    });
+
+    sortSelect.addEventListener("change", () => {
+      updatePlaylistDisplay(true);
+    });
+  </script>
+</body>
+</html>
